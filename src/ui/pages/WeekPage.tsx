@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Info, Lock, RotateCcw, Sparkles, Timer } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeftRight, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Info, Lock, RotateCcw, Sparkles, Timer } from 'lucide-react';
 import {
   canCheckOff,
   checkAll,
@@ -19,6 +19,8 @@ import { isSwapped, other, planForWeek } from '../../core/schedule';
 import { DEFAULT_ENTRY, itemStatus, progressOf, requiredSubtasks, STATUS_LABEL } from '../../core/status';
 import type { Mode, PersonIndex, PlanItem, Status } from '../../core/types';
 import { keyFromIndex, longDateLabel, shiftWeek, weekLabel, weekRangeLabel, type WeekKey } from '../../core/weeks';
+import { leaves, freqLabel } from '../../core/subtasks';
+import type { SubtaskFreq } from '../../core/types';
 import { TaskIcon } from '../components/icons';
 import { BucketProgress, ModeBadge, StatusBadge, StatusIcon } from '../components/widgets';
 import { useStore } from '../store';
@@ -187,6 +189,7 @@ function TaskRow({
   const swapped = isSwapped(data, week, item.taskId);
   const otherName = data.settings.names[other(item.person)];
   const required = new Set(requiredSubtasks(item.subtasks, entry.mode).map((s) => s.id));
+  const anyBasic = leaves(item.subtasks).some((s) => s.basic);
   const allRequiredChecked = hasSubs && progress.done === progress.total;
   const panelId = `subs-${week}-${item.taskId}`;
   const groupName = `${week}-${item.taskId}`;
@@ -313,40 +316,56 @@ function TaskRow({
             <p className="text-sm text-ink-soft">Nog geen subtaken — voeg ze toe via Taken beheren.</p>
           ) : (
             <>
-              {entry.mode === 'snel' && item.subtasks.some((s) => s.basic) && (
+              {entry.mode === 'snel' && anyBasic && (
                 <p className="mb-2 text-xs font-semibold text-ink-soft">
                   <Timer size={12} className="inline" aria-hidden="true" /> Snelle beurt: alleen de basis-subtaken zijn nodig.
                 </p>
               )}
               <ul className="space-y-1">
-                {item.subtasks.map((s) => {
-                  const checked = entry.checked.includes(s.id);
-                  const needed = required.has(s.id);
-                  return (
+                {item.subtasks.map((s) =>
+                  (s.children?.length ?? 0) > 0 ? (
                     <li key={s.id}>
-                      <label
-                        className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 hover:bg-white ${!editable ? 'cursor-not-allowed' : ''} ${
-                          !needed ? 'opacity-70' : ''
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          className="size-5 shrink-0 accent-mint-600"
-                          checked={checked}
-                          disabled={!editable}
-                          onChange={() => onRun(toggleSubtask(data, week, item.taskId, s.id, today))}
-                        />
-                        <span className={`flex-1 ${checked ? 'text-ink-soft line-through decoration-mint-400 decoration-2' : ''}`}>{s.name}</span>
-                        {s.basic && (
-                          <span className="chip bg-citroen-100 text-citroen-800">
-                            <Timer size={12} aria-hidden="true" /> basis
-                          </span>
-                        )}
-                        {!needed && <span className="sr-only">(niet nodig bij een snelle beurt)</span>}
-                      </label>
+                      <SubtaskCheck
+                        label={s.name}
+                        group
+                        checked={s.children!.every((c) => entry.checked.includes(c.id))}
+                        partial={s.children!.some((c) => entry.checked.includes(c.id))}
+                        basic={s.basic}
+                        freq={s.freq}
+                        needed={s.children!.some((c) => required.has(c.id))}
+                        disabled={!editable}
+                        onToggle={() => onRun(toggleSubtask(data, week, item.taskId, s.id, today))}
+                      />
+                      <ul className="ml-5 space-y-0.5 border-l-2 border-mint-200 pl-2">
+                        {s.children!.map((c) => (
+                          <li key={c.id}>
+                            <SubtaskCheck
+                              label={c.name}
+                              checked={entry.checked.includes(c.id)}
+                              basic={c.basic && !s.basic}
+                              freq={c.freq}
+                              needed={required.has(c.id)}
+                              disabled={!editable}
+                              onToggle={() => onRun(toggleSubtask(data, week, item.taskId, c.id, today))}
+                            />
+                          </li>
+                        ))}
+                      </ul>
                     </li>
-                  );
-                })}
+                  ) : (
+                    <li key={s.id}>
+                      <SubtaskCheck
+                        label={s.name}
+                        checked={entry.checked.includes(s.id)}
+                        basic={s.basic}
+                        freq={s.freq}
+                        needed={required.has(s.id)}
+                        disabled={!editable}
+                        onToggle={() => onRun(toggleSubtask(data, week, item.taskId, s.id, today))}
+                      />
+                    </li>
+                  ),
+                )}
               </ul>
               {editable && (
                 <button
@@ -354,7 +373,7 @@ function TaskRow({
                   className="btn-primary mt-2"
                   onClick={() => onRun(checkAll(data, week, item.taskId, !allRequiredChecked, today))}
                 >
-                  {allRequiredChecked ? 'Alles uitvinken' : entry.mode === 'snel' && item.subtasks.some((s) => s.basic) ? 'Basis afvinken' : 'Alles afvinken'}
+                  {allRequiredChecked ? 'Alles uitvinken' : entry.mode === 'snel' && anyBasic ? 'Basis afvinken' : 'Alles afvinken'}
                 </button>
               )}
             </>
@@ -362,5 +381,52 @@ function TaskRow({
         </div>
       )}
     </li>
+  );
+}
+
+function SubtaskCheck({
+  label,
+  checked,
+  partial = false,
+  group = false,
+  basic,
+  freq,
+  needed,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  checked: boolean;
+  partial?: boolean;
+  group?: boolean;
+  basic: boolean;
+  freq?: SubtaskFreq;
+  needed: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = partial && !checked;
+  }, [partial, checked]);
+  return (
+    <label
+      className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 hover:bg-white ${disabled ? 'cursor-not-allowed' : ''} ${!needed ? 'opacity-70' : ''}`}
+    >
+      <input ref={ref} type="checkbox" className="size-5 shrink-0 accent-mint-600" checked={checked} disabled={disabled} onChange={onToggle} />
+      <span className={`flex-1 ${group ? 'font-extrabold' : ''} ${checked ? 'text-ink-soft line-through decoration-mint-400 decoration-2' : ''}`}>{label}</span>
+      {freq && (
+        <span className="chip bg-sop-100 text-sop-700">
+          <CalendarClock size={12} aria-hidden="true" /> {freqLabel(freq)}
+        </span>
+      )}
+      {basic && (
+        <span className="chip bg-citroen-100 text-citroen-800">
+          <Timer size={12} aria-hidden="true" /> basis
+        </span>
+      )}
+      {group && partial && !checked && <span className="sr-only">(gedeeltelijk afgevinkt)</span>}
+      {!needed && <span className="sr-only">(niet nodig bij een snelle beurt)</span>}
+    </label>
   );
 }

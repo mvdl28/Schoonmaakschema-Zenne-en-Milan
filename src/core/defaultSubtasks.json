@@ -1,0 +1,54 @@
+{
+  "badkamer": [
+    {
+      "naam": "Douche",
+      "subtaken": [
+        { "naam": "Douche" },
+        { "naam": "Douchewanden" },
+        { "naam": "Douchebakje" },
+        { "naam": "Doucheputje" },
+        { "naam": "Douchestang" }
+      ]
+    },
+    {
+      "naam": "Spiegel",
+      "subtaken": [{ "naam": "Spiegel" }, { "naam": "Omlijsting" }]
+    },
+    { "naam": "Stofzuigen en dweilen" },
+    { "naam": "Verwarmingsrek" },
+    { "naam": "Wasbak" },
+    { "naam": "Plateau boven WC" },
+    { "naam": "WC" },
+    { "naam": "Douchegordijn en douchemat uitwassen", "frequentie": "maandelijks" }
+  ],
+  "keuken": [
+    { "naam": "Keukenkastjes buitenkant" },
+    { "naam": "Keukenblad" },
+    { "naam": "Inductiekookplaat" },
+    { "naam": "Airfryer" },
+    { "naam": "Koffiezetapparaat" },
+    { "naam": "Koffiecorner" },
+    { "naam": "Tegels ontvetten" },
+    { "naam": "Wasbak" },
+    { "naam": "Koelkast", "frequentie": "maandelijks" }
+  ],
+  "woonkamer": [
+    { "naam": "Beddengoed wassen", "frequentie": "elke 2 weken" },
+    {
+      "naam": "Opruimen",
+      "subtaken": [
+        { "naam": "Woonkamer" },
+        { "naam": "Slaapkamer" },
+        { "naam": "Berging" },
+        { "naam": "Gang inclusief meterkasten" }
+      ]
+    },
+    { "naam": "Kastjes afstoffen" },
+    { "naam": "Plinten afstoffen" },
+    { "naam": "Vensterbank afstoffen" },
+    { "naam": "Deuren afstoffen" },
+    { "naam": "Stofzuigen" },
+    { "naam": "Dweilen" }
+  ],
+  "ramen": [{ "naam": "Ramen" }]
+}

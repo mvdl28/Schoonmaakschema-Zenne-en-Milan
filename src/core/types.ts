@@ -35,11 +35,22 @@ export interface Task {
   icon: IconKey;
 }
 
+/**
+ * Frequentie van een subtaak, binnen de weken waarin de hoofdtaak op het rooster staat.
+ * - weken: elke `every` weken, te rekenen vanaf de startweek (+ `offset`);
+ * - maand: in de eerste week van elke maand (de week met de eerste maandag van de maand).
+ * Ontbreekt de frequentie, dan hoort de subtaak bij elke beurt.
+ */
+export type SubtaskFreq = { type: 'weken'; every: number; offset: number } | { type: 'maand' };
+
 export interface Subtask {
   id: string;
   name: string;
-  /** Hoort bij een snelle beurt. */
+  /** Hoort bij een snelle beurt (geldt ook voor de onderliggende subtaken). */
   basic: boolean;
+  freq?: SubtaskFreq;
+  /** Onderliggende subtaken (één niveau diep). Afvinken gebeurt op dit niveau. */
+  children?: Subtask[];
 }
 
 export interface Settings {

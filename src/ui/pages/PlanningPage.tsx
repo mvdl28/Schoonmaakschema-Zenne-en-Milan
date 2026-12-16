@@ -16,7 +16,7 @@ export function PlanningPage({ onOpenWeek }: { onOpenWeek: (w: WeekKey) => void 
 
   return (
     <div>
-      <PageTitle title="Planning" subtitle="De komende 12 weken. Weken met een extra beurt (zoals de ramen) zijn geel gemarkeerd." />
+      <PageTitle title="Planning" subtitle="De komende 12 weken. Weken met een extra beurt (zoals de ramen) zijn geel gemarkeerd; subtaken die niet elke week terugkomen staan in blauw achter de taak." />
       <ol className="space-y-3">
         {weeks.map((w) => {
           const plan = planForWeek(data, w);
@@ -51,7 +51,14 @@ export function PlanningPage({ onOpenWeek }: { onOpenWeek: (w: WeekKey) => void 
                           .map((it) => (
                             <li key={it.taskId} className="flex items-center gap-2">
                               <TaskIcon icon={it.icon} size={16} className="text-mint-700" />
-                              <span className={periodicIds.has(it.taskId) ? 'font-bold' : ''}>{it.name}</span>
+                              <span className={periodicIds.has(it.taskId) ? 'font-bold' : ''}>
+                                {it.name}
+                                {it.subtasks.filter((x) => x.freq).length > 0 && (
+                                  <span className="ml-1 text-xs font-bold text-sop-700">
+                                    + {it.subtasks.filter((x) => x.freq).map((x) => x.name).join(', ')}
+                                  </span>
+                                )}
+                              </span>
                               {isSwapped(data, w, it.taskId) && (
                                 <span className="chip bg-sop-100 text-sop-700">
                                   <ArrowLeftRight size={12} aria-hidden="true" /> geruild

@@ -1,6 +1,7 @@
 import { newViolationMessage, quickAllowed } from './quickRule';
 import { basePlanForWeek, computeBasePlan, isWeekly, other, planForWeek } from './schedule';
 import { DEFAULT_ENTRY, itemStatus, requiredSubtasks } from './status';
+import { countSubtasks, findSubtask, freqToText, hasChildren, leaves, parseFreq } from './subtasks';
 import type { AppData, Entry, Mode, PersonIndex, Result, Settings, Status, Subtask, Task } from './types';
 import { keyFromIndex, mondayOf, parseDate, toIsoDate, weekIndex, weekKeyOf, type WeekKey } from './weeks';
 
@@ -92,19 +93,28 @@ export function setMode(data: AppData, key: WeekKey, taskId: string, mode: Mode,
 
 export function setManualStatus(data: AppData, key: WeekKey, taskId: string, status: Status, today: Date): Result {
   return updateEntry(data, key, taskId, today, (e, subs) =>
-    subs.length > 0
+    leaves(subs).length > 0
       ? 'Deze taak heeft subtaken; de status volgt uit de afgevinkte subtaken.'
       : { ...e, manualStatus: status },
   );
 }
 
+/**
+ * Vinkt een subtaak af of uit. Bij een subtaak met onderdelen worden alle
+ * onderdelen in één keer afgevinkt (of uitgevinkt als ze al allemaal af waren).
+ */
 export function toggleSubtask(data: AppData, key: WeekKey, taskId: string, subtaskId: string, today: Date): Result {
   return updateEntry(data, key, taskId, today, (e, subs) => {
-    if (!subs.some((s) => s.id === subtaskId)) return 'Onbekende subtaak.';
+    const found = findSubtask(subs, subtaskId);
+    if (!found) return 'Onbekende subtaak.';
     const set = new Set(e.checked);
-    if (set.has(subtaskId)) set.delete(subtaskId);
-    else set.add(subtaskId);
-    return { ...e, checked: subs.filter((s) => set.has(s.id)).map((s) => s.id) };
+    const targets = hasChildren(found.item) ? found.item.children!.map((c) => c.id) : [subtaskId];
+    const allOn = targets.every((id) => set.has(id));
+    for (const id of targets) {
+      if (allOn) set.delete(id);
+      else set.add(id);
+    }
+    return { ...e, checked: leaves(subs).filter((s) => set.has(s.id)).map((s) => s.id) };
   });
 }
 
@@ -114,10 +124,11 @@ export function toggleSubtask(data: AppData, key: WeekKey, taskId: string, subta
  */
 export function checkAll(data: AppData, key: WeekKey, taskId: string, checked: boolean, today: Date): Result {
   return updateEntry(data, key, taskId, today, (e, subs) => {
-    if (subs.length === 0) return 'Deze taak heeft geen subtaken.';
+    const all = leaves(subs);
+    if (all.length === 0) return 'Deze taak heeft geen subtaken.';
     if (!checked) return { ...e, checked: [] };
     const set = new Set([...e.checked, ...requiredSubtasks(subs, e.mode).map((s) => s.id)]);
-    return { ...e, checked: subs.filter((s) => set.has(s.id)).map((s) => s.id) };
+    return { ...e, checked: all.filter((s) => set.has(s.id)).map((s) => s.id) };
   });
 }
 
@@ -235,37 +246,64 @@ function withSubtasks(data: AppData, taskId: string, today: Date, fn: (list: Sub
   return ok(out);
 }
 
-export function addSubtask(data: AppData, taskId: string, name: string, basic: boolean, today: Date): Result {
+/** Voegt een subtaak toe, of een onderdeel onder subtaak `parentId`. */
+export function addSubtask(
+  data: AppData,
+  taskId: string,
+  name: string,
+  basic: boolean,
+  today: Date,
+  parentId?: string,
+): Result {
   const n = name.trim();
   if (!n) return fail('Geef de subtaak een naam.');
-  return withSubtasks(data, taskId, today, (l) => [...l, { id: newId('sub'), name: n, basic }]);
+  const item: Subtask = { id: newId('sub'), name: n, basic };
+  return withSubtasks(data, taskId, today, (l) => {
+    if (!parentId) return [...l, item];
+    const found = findSubtask(l, parentId);
+    if (!found) return 'Onbekende subtaak.';
+    if (found.parent) return 'Onderdelen kunnen maar één niveau diep.';
+    found.item.children = [...(found.item.children ?? []), item];
+    return l;
+  });
 }
 
 export function updateSubtask(
   data: AppData,
   taskId: string,
   subId: string,
-  patch: Partial<Omit<Subtask, 'id'>>,
+  patch: Partial<Omit<Subtask, 'id' | 'children'>>,
   today: Date,
 ): Result {
   if (patch.name !== undefined && !patch.name.trim()) return fail('Een subtaak moet een naam hebben.');
-  return withSubtasks(data, taskId, today, (l) =>
-    l.some((s) => s.id === subId)
-      ? l.map((s) => (s.id === subId ? { ...s, ...patch, name: (patch.name ?? s.name).trim() } : s))
-      : 'Onbekende subtaak.',
-  );
-}
-
-export function deleteSubtask(data: AppData, taskId: string, subId: string, today: Date): Result {
-  return withSubtasks(data, taskId, today, (l) => l.filter((s) => s.id !== subId));
-}
-
-/** Verplaatst een subtaak van positie `from` naar positie `to`. */
-export function moveSubtask(data: AppData, taskId: string, from: number, to: number, today: Date): Result {
   return withSubtasks(data, taskId, today, (l) => {
-    if (from < 0 || from >= l.length || to < 0 || to >= l.length) return l;
-    const [item] = l.splice(from, 1);
-    l.splice(to, 0, item);
+    const found = findSubtask(l, subId);
+    if (!found) return 'Onbekende subtaak.';
+    const next: Subtask = { ...found.item, ...patch, name: (patch.name ?? found.item.name).trim() };
+    if ('freq' in patch && !patch.freq) delete next.freq;
+    found.siblings[found.index] = next;
+    return l;
+  });
+}
+
+/** Verwijdert een subtaak (met haar onderdelen). */
+export function deleteSubtask(data: AppData, taskId: string, subId: string, today: Date): Result {
+  return withSubtasks(data, taskId, today, (l) => {
+    const found = findSubtask(l, subId);
+    if (!found) return l;
+    found.siblings.splice(found.index, 1);
+    if (found.parent && found.parent.children!.length === 0) delete found.parent.children;
+    return l;
+  });
+}
+
+/** Verplaatst een subtaak naar positie `to` binnen dezelfde lijst (dezelfde bovenliggende subtaak). */
+export function moveSubtask(data: AppData, taskId: string, subId: string, to: number, today: Date): Result {
+  return withSubtasks(data, taskId, today, (l) => {
+    const found = findSubtask(l, subId);
+    if (!found || to < 0 || to >= found.siblings.length) return l;
+    const [item] = found.siblings.splice(found.index, 1);
+    found.siblings.splice(to, 0, item);
     return l;
   });
 }
@@ -274,13 +312,25 @@ export function moveSubtask(data: AppData, taskId: string, from: number, to: num
 // Import / export van subtaken
 // ---------------------------------------------------------------------------
 
-export type SubtaskExport = Record<string, { naam: string; basis: boolean }[]>;
+export interface SubtaskJson {
+  naam: string;
+  basis?: boolean;
+  frequentie?: string;
+  subtaken?: SubtaskJson[];
+}
+export type SubtaskExport = Record<string, SubtaskJson[]>;
+
+function toJson(s: Subtask): SubtaskJson {
+  const out: SubtaskJson = { naam: s.name, basis: s.basic };
+  const f = freqToText(s.freq);
+  if (f) out.frequentie = f;
+  if (hasChildren(s)) out.subtaken = s.children!.map(toJson);
+  return out;
+}
 
 export function exportSubtasks(data: AppData): SubtaskExport {
   const out: SubtaskExport = {};
-  for (const t of data.tasks) {
-    out[t.id] = (data.subtasks[t.id] ?? []).map((s) => ({ naam: s.name, basis: s.basic }));
-  }
+  for (const t of data.tasks) out[t.id] = (data.subtasks[t.id] ?? []).map(toJson);
   return out;
 }
 
@@ -288,7 +338,7 @@ const normalizeKey = (s: string) =>
   s
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]/g, '');
 
 /** Zoekt een taak bij een importsleutel: op id, op naam of op het eerste woord van de naam. */
@@ -305,8 +355,37 @@ export interface ImportSummary {
   perTask: { taskId: string; taskName: string; count: number }[];
 }
 
+function parseItems(raw: unknown, where: string, depth: number): Subtask[] | string {
+  if (!Array.isArray(raw)) return `${where} moet een lijst zijn.`;
+  const items: Subtask[] = [];
+  for (const [i, r] of raw.entries()) {
+    const at = `${where}, item ${i + 1}`;
+    if (typeof r === 'string' && r.trim()) {
+      items.push({ id: newId('sub'), name: r.trim(), basic: false });
+      continue;
+    }
+    const o = r as Partial<Record<keyof SubtaskJson, unknown>>;
+    if (!o || typeof o !== 'object' || typeof o.naam !== 'string' || !o.naam.trim()) return `${at}: elk item heeft een "naam" nodig.`;
+    if (o.basis !== undefined && typeof o.basis !== 'boolean') return `${at}: "basis" moet true of false zijn.`;
+    const freq = parseFreq(o.frequentie);
+    if (freq === 'ongeldig') return `${at}: onbekende "frequentie" (gebruik bijv. "maandelijks" of "elke 2 weken").`;
+    const item: Subtask = { id: newId('sub'), name: o.naam.trim(), basic: o.basis === true };
+    if (freq) item.freq = freq;
+    if (o.subtaken !== undefined) {
+      if (depth >= 1) return `${at}: onderdelen kunnen maar één niveau diep.`;
+      const kids = parseItems(o.subtaken, `${at} ("${item.name}")`, depth + 1);
+      if (typeof kids === 'string') return kids;
+      if (kids.length) item.children = kids;
+    }
+    items.push(item);
+  }
+  return items;
+}
+
 /**
- * Importeert subtaken in het formaat `{ "badkamer": [{ "naam": "...", "basis": true }] }`.
+ * Importeert subtaken. Formaat:
+ * `{ "badkamer": [{ "naam": "Douche", "subtaken": [{ "naam": "Doucheputje" }] },
+ *                 { "naam": "Douchemat", "frequentie": "maandelijks", "basis": false }] }`
  * - 'vervangen': de lijst van elke genoemde hoofdtaak wordt vervangen.
  * - 'toevoegen': de subtaken worden achteraan toegevoegd.
  */
@@ -333,22 +412,8 @@ export function importSubtasks(
       unknownKeys.push(key);
       continue;
     }
-    if (!Array.isArray(value)) return { ok: false, error: `"${key}" moet een lijst zijn.` };
-    const items: Subtask[] = [];
-    for (const [i, raw] of value.entries()) {
-      const r = raw as { naam?: unknown; basis?: unknown };
-      if (typeof raw === 'string' && raw.trim()) {
-        items.push({ id: newId('sub'), name: raw.trim(), basic: false });
-        continue;
-      }
-      if (!r || typeof r !== 'object' || typeof r.naam !== 'string' || !r.naam.trim()) {
-        return { ok: false, error: `"${key}", item ${i + 1}: elk item heeft een "naam" nodig.` };
-      }
-      if (r.basis !== undefined && typeof r.basis !== 'boolean') {
-        return { ok: false, error: `"${key}", item ${i + 1}: "basis" moet true of false zijn.` };
-      }
-      items.push({ id: newId('sub'), name: r.naam.trim(), basic: r.basis === true });
-    }
+    const items = parseItems(value, `"${key}"`, 0);
+    if (typeof items === 'string') return { ok: false, error: items };
     mapped.push({ task, items });
   }
   if (unknownKeys.length) {
@@ -368,7 +433,7 @@ export function importSubtasks(
     ok: true,
     data: {
       data: out,
-      summary: { perTask: mapped.map(({ task, items }) => ({ taskId: task.id, taskName: task.name, count: items.length })) },
+      summary: { perTask: mapped.map(({ task, items }) => ({ taskId: task.id, taskName: task.name, count: countSubtasks(items) })) },
     },
   };
 }

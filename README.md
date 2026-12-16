@@ -67,25 +67,27 @@ Ga naar **Taken** in het menu (pagina *Taken beheren*). Er zijn twee manieren.
 
 **1. Met de hand**, per hoofdtaak: typ de naam, vink eventueel *basis* aan (hoort bij een snelle beurt) en kies *Toevoegen*. Hernoemen doe je door op de naam te klikken. Volgorde wijzigen kan met de pijltjes of door te slepen. Verwijderen gaat met ×.
 
-**2. In één keer als JSON**: plak een lijst in het vak onder aan de pagina en kies *Importeren* (of kies een bestand):
+**2. In één keer als JSON**: plak een lijst in het vak onder aan de pagina en kies *Importeren* (of kies een bestand). De knop **Onze vaste lijst laden** laadt de lijst uit `src/core/defaultSubtasks.json`.
 
 ```json
 {
   "badkamer": [
-    { "naam": "Wastafel en kraan", "basis": true },
-    { "naam": "Toilet", "basis": true },
-    { "naam": "Voegen schrobben", "basis": false }
-  ],
-  "keuken": [
-    { "naam": "Aanrecht afnemen", "basis": true }
+    { "naam": "Douche", "subtaken": [
+      { "naam": "Douchewanden" },
+      { "naam": "Doucheputje", "basis": true }
+    ] },
+    { "naam": "WC", "basis": true },
+    { "naam": "Douchegordijn uitwassen", "frequentie": "maandelijks" }
   ]
 }
 ```
 
-- Sleutels voor de standaardtaken: `woonkamer`, `keuken`, `badkamer`, `ramen`. De importsleutel van elke taak staat ook op de pagina. De naam van de taak werkt ook (hoofdletters en accenten maken niet uit).
-- *Vervangen* (standaard) vervangt de lijst van de genoemde hoofdtaken. *Toevoegen* zet de nieuwe subtaken achter de bestaande.
-- Ontbreekt `basis`, dan geldt `false`.
-- Met *Exporteren* of *Kopiëren* krijg je de huidige lijst in hetzelfde formaat.
+- Sleutels voor de standaardtaken: `woonkamer`, `keuken`, `badkamer`, `ramen` (de naam van de taak werkt ook).
+- `subtaken`: onderdelen van een subtaak (één niveau diep). Afvinken gebeurt per onderdeel; het vakje van de groep vinkt alle onderdelen in één keer af.
+- `basis`: hoort bij een snelle beurt. Op een groep geldt het voor alle onderdelen.
+- `frequentie`: `"maandelijks"` (in de eerste week van de maand, de week met de eerste maandag) of `"elke 2 weken"` (vanaf de startweek). Zonder frequentie hoort de subtaak bij elke beurt.
+- *Vervangen* (standaard) vervangt de lijst van de genoemde hoofdtaken; *Toevoegen* zet de nieuwe subtaken achter de bestaande. Met *Exporteren* of *Kopiëren* krijg je de huidige lijst in hetzelfde formaat.
+- Verstreken weken veranderen niet mee: daar blijven de subtaken van toen staan.
 
 Heeft een hoofdtaak subtaken, dan volgt de status uit de afgevinkte subtaken en kun je hem niet meer met de hand instellen. Dat geldt ook voor de lopende week: een met de hand ingestelde status van deze week wordt dan vervangen door de afgeleide status. Verstreken weken blijven ongewijzigd (zie hieronder).
 

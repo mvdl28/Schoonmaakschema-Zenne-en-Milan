@@ -1,5 +1,6 @@
 import type { AppData, PersonIndex, PlanItem, Task } from './types';
-import { keyFromIndex, weekIndex, type WeekKey } from './weeks';
+import { activeSubtasks } from './subtasks';
+import { keyFromIndex, mondayOfKey, weekIndex, type WeekKey } from './weeks';
 
 export const other = (p: PersonIndex): PersonIndex => (p === 0 ? 1 : 0);
 const parity = (n: number) => ((n % 2) + 2) % 2;
@@ -112,6 +113,7 @@ export function computeBasePlan(data: AppData, index: number): PlanItem[] {
   const lightOwnerAt = (i: number): PersonIndex =>
     part.lighter === 1 ? pkg1Owner(data, i) : other(pkg1Owner(data, i));
 
+  const monday = mondayOfKey(keyFromIndex(data.settings.startMonday, index));
   const items: PlanItem[] = [];
   for (const t of data.tasks) {
     if (!occursInWeek(t, index)) continue;
@@ -134,7 +136,7 @@ export function computeBasePlan(data: AppData, index: number): PlanItem[] {
       person,
       periodic: !isWeekly(t),
       pkg,
-      subtasks: (data.subtasks[t.id] ?? []).map((s) => ({ ...s })),
+      subtasks: activeSubtasks(data.subtasks[t.id] ?? [], index, monday),
     });
   }
   return items;

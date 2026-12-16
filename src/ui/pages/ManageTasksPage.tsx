@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ClipboardCopy, Download, GripVertical, Pencil, Plus, Timer, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, ClipboardCopy, Download, GripVertical, ListPlus, Pencil, Plus, Sparkles, Timer, Trash2, Upload, X } from 'lucide-react';
 import {
   addSubtask,
   addTask,
@@ -13,7 +13,9 @@ import {
   updateSubtask,
   updateTask,
 } from '../../core/operations';
-import type { IconKey, Task } from '../../core/types';
+import { freqLabel as subFreqLabel } from '../../core/subtasks';
+import type { IconKey, Subtask, SubtaskFreq, Task } from '../../core/types';
+import defaultSubtasks from '../../core/defaultSubtasks.json';
 import { TASK_ICONS, TaskIcon } from '../components/icons';
 import { PageTitle } from '../components/widgets';
 import { useStore } from '../store';
@@ -250,11 +252,8 @@ function SubtaskList({ taskId, taskName }: { taskId: string; taskName: string })
   const subs = data.subtasks[taskId] ?? [];
   const [newName, setNewName] = useState('');
   const [newBasic, setNewBasic] = useState(false);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dragOver, setDragOver] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const move = (from: number, to: number) => run(moveSubtask(data, taskId, from, to, today));
+  const drag = useDrag(taskId);
 
   return (
     <div className="mt-4">
@@ -262,71 +261,19 @@ function SubtaskList({ taskId, taskName }: { taskId: string; taskName: string })
       {subs.length === 0 ? (
         <p className="rounded-xl bg-mint-50 px-3 py-2 text-sm text-ink-soft">Nog geen subtaken — voeg ze hieronder toe of importeer een lijst als JSON.</p>
       ) : (
-        <ol className="space-y-1">
+        <ol className="space-y-1.5">
           {subs.map((s, i) => (
-            <li
-              key={s.id}
-              draggable
-              onDragStart={(e) => {
-                setDragFrom(i);
-                e.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(i);
-              }}
-              onDragLeave={() => setDragOver(null)}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (dragFrom !== null && dragFrom !== i) move(dragFrom, i);
-                setDragFrom(null);
-                setDragOver(null);
-              }}
-              onDragEnd={() => {
-                setDragFrom(null);
-                setDragOver(null);
-              }}
-              className={`flex items-center gap-1 rounded-xl bg-white pr-1 ring-1 ${dragOver === i ? 'ring-2 ring-sop-400' : 'ring-mint-100'} ${dragFrom === i ? 'opacity-50' : ''}`}
-            >
-              <span className="flex h-11 w-7 cursor-grab items-center justify-center text-ink-soft/60" aria-hidden="true" title="Sleep om te verplaatsen">
-                <GripVertical size={16} />
-              </span>
-              <input
-                key={s.name}
-                className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-2 focus:bg-mint-50 focus:outline-none"
-                defaultValue={s.name}
-                aria-label={`Naam van subtaak ${i + 1}`}
-                onBlur={(e) => {
-                  const v = e.target.value.trim();
-                  if (v && v !== s.name) run(updateSubtask(data, taskId, s.id, { name: v }, today));
-                  else e.target.value = s.name;
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                  if (e.key === 'Escape') {
-                    (e.target as HTMLInputElement).value = s.name;
-                    (e.target as HTMLInputElement).blur();
-                  }
-                }}
-              />
-              <label className="flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2 text-xs font-bold text-ink-soft" title="Hoort bij een snelle beurt">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-mint-600"
-                  checked={s.basic}
-                  onChange={(e) => run(updateSubtask(data, taskId, s.id, { basic: e.target.checked }, today))}
-                />
-                <Timer size={14} aria-hidden="true" /> basis
-              </label>
-              <button type="button" className="icon-btn size-9" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`${s.name} omhoog`}>
-                <ArrowUp size={16} aria-hidden="true" />
-              </button>
-              <button type="button" className="icon-btn size-9" disabled={i === subs.length - 1} onClick={() => move(i, i + 1)} aria-label={`${s.name} omlaag`}>
-                <ArrowDown size={16} aria-hidden="true" />
-              </button>
-              <button type="button" className="icon-btn size-9 hover:bg-red-100 hover:text-red-800" onClick={() => run(deleteSubtask(data, taskId, s.id, today))} aria-label={`${s.name} verwijderen`}>
-                <X size={16} aria-hidden="true" />
-              </button>
+            <li key={s.id}>
+              <SubtaskRow taskId={taskId} sub={s} index={i} count={subs.length} parentId={null} drag={drag} />
+              {(s.children?.length ?? 0) > 0 && (
+                <ol className="ml-6 mt-1 space-y-1 border-l-2 border-mint-100 pl-2" aria-label={`Onderdelen van ${s.name}`}>
+                  {s.children!.map((c, j) => (
+                    <li key={c.id}>
+                      <SubtaskRow taskId={taskId} sub={c} index={j} count={s.children!.length} parentId={s.id} drag={drag} />
+                    </li>
+                  ))}
+                </ol>
+              )}
             </li>
           ))}
         </ol>
@@ -361,12 +308,190 @@ function SubtaskList({ taskId, taskName }: { taskId: string; taskName: string })
   );
 }
 
+/** Slepen binnen dezelfde lijst (hoofdniveau of de onderdelen van één subtaak). */
+function useDrag(taskId: string) {
+  const { data, today, run } = useStore();
+  const [from, setFrom] = useState<{ id: string; parent: string | null } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  return {
+    from,
+    over,
+    props(id: string, parent: string | null, index: number) {
+      const same = from && from.parent === parent;
+      return {
+        draggable: true,
+        onDragStart: (e: React.DragEvent) => {
+          e.stopPropagation();
+          setFrom({ id, parent });
+          e.dataTransfer.effectAllowed = 'move';
+        },
+        onDragOver: (e: React.DragEvent) => {
+          if (!same) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(id);
+        },
+        onDragLeave: () => setOver(null),
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (same && from.id !== id) run(moveSubtask(data, taskId, from.id, index, today));
+          setFrom(null);
+          setOver(null);
+        },
+        onDragEnd: () => {
+          setFrom(null);
+          setOver(null);
+        },
+      };
+    },
+  };
+}
+
+const FREQ_OPTIONS: { value: string; label: string; freq?: SubtaskFreq }[] = [
+  { value: '', label: 'Elke beurt' },
+  { value: 'w2', label: '1× per 2 weken', freq: { type: 'weken', every: 2, offset: 0 } },
+  { value: 'w3', label: '1× per 3 weken', freq: { type: 'weken', every: 3, offset: 0 } },
+  { value: 'w4', label: '1× per 4 weken', freq: { type: 'weken', every: 4, offset: 0 } },
+  { value: 'maand', label: '1× per maand', freq: { type: 'maand' } },
+];
+const freqValue = (f?: SubtaskFreq) => (!f ? '' : f.type === 'maand' ? 'maand' : `w${f.every}`);
+
+function SubtaskRow({
+  taskId,
+  sub,
+  index,
+  count,
+  parentId,
+  drag,
+}: {
+  taskId: string;
+  sub: Subtask;
+  index: number;
+  count: number;
+  parentId: string | null;
+  drag: ReturnType<typeof useDrag>;
+}) {
+  const { data, today, run } = useStore();
+  const [adding, setAdding] = useState(false);
+  const [childName, setChildName] = useState('');
+  const isGroup = (sub.children?.length ?? 0) > 0;
+  const freqOptions = FREQ_OPTIONS.some((o) => o.value === freqValue(sub.freq))
+    ? FREQ_OPTIONS
+    : [...FREQ_OPTIONS, { value: freqValue(sub.freq), label: subFreqLabel(sub.freq), freq: sub.freq }];
+
+  return (
+    <div
+      {...drag.props(sub.id, parentId, index)}
+      className={`rounded-xl bg-white p-1 ring-1 ${drag.over === sub.id ? 'ring-2 ring-sop-400' : 'ring-mint-100'} ${drag.from?.id === sub.id ? 'opacity-50' : ''}`}
+    >
+      <div className="flex items-center gap-1">
+        <span className="flex h-11 w-6 shrink-0 cursor-grab items-center justify-center text-ink-soft/60" aria-hidden="true" title="Sleep om te verplaatsen">
+          <GripVertical size={16} />
+        </span>
+        <input
+          key={sub.name}
+          className={`min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-2 focus:bg-mint-50 focus:outline-none ${isGroup ? 'font-extrabold' : ''}`}
+          defaultValue={sub.name}
+          aria-label={`Naam van subtaak ${sub.name}`}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v && v !== sub.name) run(updateSubtask(data, taskId, sub.id, { name: v }, today));
+            else e.target.value = sub.name;
+          }}
+          onKeyDown={(e) => {
+            const t = e.target as HTMLInputElement;
+            if (e.key === 'Enter') t.blur();
+            if (e.key === 'Escape') {
+              t.value = sub.name;
+              t.blur();
+            }
+          }}
+        />
+        <button type="button" className="icon-btn size-9" disabled={index === 0} onClick={() => run(moveSubtask(data, taskId, sub.id, index - 1, today))} aria-label={`${sub.name} omhoog`}>
+          <ArrowUp size={16} aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-btn size-9" disabled={index === count - 1} onClick={() => run(moveSubtask(data, taskId, sub.id, index + 1, today))} aria-label={`${sub.name} omlaag`}>
+          <ArrowDown size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-btn size-9 hover:bg-red-100 hover:text-red-800"
+          onClick={() => run(deleteSubtask(data, taskId, sub.id, today))}
+          aria-label={`${sub.name} verwijderen${isGroup ? ' (met onderdelen)' : ''}`}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 pl-7 pr-1">
+        <label className="flex min-h-9 cursor-pointer items-center gap-1.5 text-xs font-bold text-ink-soft" title="Hoort bij een snelle beurt">
+          <input
+            type="checkbox"
+            className="size-4 accent-mint-600"
+            checked={sub.basic}
+            onChange={(e) => run(updateSubtask(data, taskId, sub.id, { basic: e.target.checked }, today))}
+          />
+          <Timer size={14} aria-hidden="true" /> basis{isGroup ? ' (hele groep)' : ''}
+        </label>
+        <label className="flex items-center gap-1.5 text-xs font-bold text-ink-soft">
+          <CalendarClock size={14} aria-hidden="true" />
+          <span className="sr-only">Frequentie van {sub.name}</span>
+          <select
+            className="min-h-9 rounded-lg border-2 border-mint-100 bg-white px-2 text-xs font-bold text-ink focus:border-sop-400 focus:outline-none"
+            value={freqValue(sub.freq)}
+            onChange={(e) => {
+              const opt = freqOptions.find((o) => o.value === e.target.value);
+              run(updateSubtask(data, taskId, sub.id, { freq: opt?.freq }, today));
+            }}
+          >
+            {freqOptions.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {parentId === null && (
+          <button type="button" className="btn-ghost min-h-9 px-2 text-xs" aria-expanded={adding} onClick={() => setAdding((a) => !a)}>
+            <ListPlus size={14} aria-hidden="true" /> Onderdeel
+          </button>
+        )}
+      </div>
+      {adding && (
+        <form
+          className="flex flex-wrap items-center gap-2 px-1 pb-1 pl-7"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (run(addSubtask(data, taskId, childName, false, today, sub.id))) setChildName('');
+          }}
+        >
+          <input
+            autoFocus
+            className="field min-h-9 min-w-0 flex-1 py-1 text-sm"
+            placeholder={`Onderdeel van ${sub.name}…`}
+            value={childName}
+            onChange={(e) => setChildName(e.target.value)}
+            aria-label={`Nieuw onderdeel van ${sub.name}`}
+          />
+          <button type="submit" className="btn-primary min-h-9" disabled={!childName.trim()}>
+            <Plus size={14} aria-hidden="true" /> Toevoegen
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 
 const EXAMPLE = `{
   "badkamer": [
-    { "naam": "Wastafel en kraan", "basis": true },
-    { "naam": "Voegen schrobben", "basis": false }
+    { "naam": "Douche", "subtaken": [
+      { "naam": "Douchewanden" },
+      { "naam": "Doucheputje", "basis": true }
+    ] },
+    { "naam": "WC", "basis": true },
+    { "naam": "Douchemat uitwassen", "frequentie": "maandelijks" }
   ]
 }`;
 
@@ -397,6 +522,7 @@ function ImportExport() {
       </h2>
       <p className="mb-3 text-sm text-ink-soft">
         Plak een hele lijst in één keer. Gebruik als sleutel de importsleutel van de hoofdtaak (zie hierboven, bijv. <code>badkamer</code>) of de naam.
+        Onderdelen zet je onder <code>"subtaken"</code>; een eigen ritme geef je met <code>"frequentie"</code>: <code>"maandelijks"</code> of <code>"elke 2 weken"</code>.
       </p>
       <label className="label" htmlFor="import-json">
         JSON
@@ -443,6 +569,14 @@ function ImportExport() {
             }}
           />
         </label>
+        <button
+          type="button"
+          className="btn-soft"
+          onClick={() => doImport(JSON.stringify(defaultSubtasks))}
+          title="Vervangt de subtaken van badkamer, keuken, woonkamer en ramen door de vaste lijst"
+        >
+          <Sparkles size={16} aria-hidden="true" /> Onze vaste lijst laden
+        </button>
         <button type="button" className="btn-soft" onClick={() => downloadJson('subtaken.json', exportJson)}>
           <Download size={16} aria-hidden="true" /> Exporteren
         </button>
