@@ -2,10 +2,12 @@ import { normalizeData } from '../core/defaults';
 import type { AppData } from '../core/types';
 import type { StorageAdapter } from './adapter';
 
-const KEY = 'schoonmaakschema:v1';
+export const LOCAL_KEY = 'schoonmaakschema:v1';
+const KEY = LOCAL_KEY;
 
 export function createLocalStorageAdapter(storage: Storage = window.localStorage): StorageAdapter {
   return {
+    shared: false,
     async load() {
       const raw = storage.getItem(KEY);
       if (!raw) return null;

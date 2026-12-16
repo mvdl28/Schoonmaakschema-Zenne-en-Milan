@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, History, House, ListChecks, Settings } from 'lucide-react';
+import { CalendarDays, Cloud, CloudOff, History, House, ListChecks, RefreshCw, Settings, TriangleAlert } from 'lucide-react';
 import { currentWeekKey } from '../core/operations';
 import type { WeekKey } from '../core/weeks';
 import { BubbleBackground, Celebration, Toasts } from './components/widgets';
@@ -89,6 +89,7 @@ export function App() {
       </nav>
 
       <main id="inhoud" className="mx-auto max-w-5xl px-4 pb-32 pt-5 md:pb-12">
+        <SyncBadge />
         {page === 'week' && <WeekPage week={week} setWeek={setWeek} />}
         {page === 'planning' && <PlanningPage onOpenWeek={(w) => go('week', w)} />}
         {page === 'geschiedenis' && <HistoryPage onOpenWeek={(w) => go('week', w)} />}
@@ -99,5 +100,24 @@ export function App() {
       <Toasts toasts={toasts} onClose={closeToast} />
       {celebrating && <Celebration name={celebrating} onDone={stopCelebrating} />}
     </>
+  );
+}
+
+function SyncBadge() {
+  const { shared, syncStatus } = useStore();
+  if (!shared) return null;
+  const view = {
+    synced: { Icon: Cloud, text: 'Gedeeld · bijgewerkt', cls: 'bg-white/80 text-mint-800 ring-mint-200' },
+    saving: { Icon: RefreshCw, text: 'Opslaan…', cls: 'bg-sop-100 text-sop-700 ring-sop-200' },
+    offline: { Icon: CloudOff, text: 'Offline · wordt later opgeslagen', cls: 'bg-citroen-100 text-citroen-800 ring-citroen-300' },
+    error: { Icon: TriangleAlert, text: 'Opslaan mislukt', cls: 'bg-red-50 text-red-800 ring-red-200' },
+  }[syncStatus.state];
+  return (
+    <div className="mb-3 flex justify-end" role="status" aria-live="polite">
+      <span className={`chip ring-1 ${view.cls}`} title={syncStatus.state === 'error' ? syncStatus.message : undefined}>
+        <view.Icon size={14} aria-hidden="true" /> {view.text}
+        {syncStatus.state === 'error' && <span className="sr-only">: {syncStatus.message}</span>}
+      </span>
+    </div>
   );
 }

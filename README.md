@@ -32,16 +32,34 @@ npm run preview
 
 `npm run build` zet een statische site in `dist/`. Die kun je op elke statische host zetten (Netlify, GitHub Pages, Cloudflare Pages, een NAS). Alle paden zijn relatief, dus een submap werkt ook.
 
+Deze repository publiceert automatisch: bij elke push naar `main` draait de workflow `.github/workflows/deploy.yml` de tests, bouwt de app en zet hem op https://mvdl28.github.io/Schoonmaakschema-Zenne-en-Milan/.
+
 ### Installeren als app (PWA)
 Open de gehoste versie op je telefoon. **Android/Chrome**: menu → *App installeren*. **iPhone/Safari**: deelknop → *Zet op beginscherm*. De app werkt daarna ook offline.
 
 > Installeren als PWA vereist HTTPS (of `localhost`). Via `--host` op een lokaal IP-adres werkt de app wel, maar is hij niet installeerbaar.
 
-## Gegevens
+## Gegevens delen (Supabase)
 
-- Alles wordt bewaard in de browser (`localStorage`) op het apparaat zelf. Na herladen is alles er nog.
-- Delen tussen twee telefoons: kies op het ene apparaat **Instellingen → Alles exporteren** en op het andere **Alles importeren**. Een import vervangt alle gegevens, na bevestiging.
-- Alle opslag loopt via één adapter: `src/storage/adapter.ts` (interface) en `src/storage/index.ts` (keuze). Voor een gedeelde database (bijv. Supabase of een eigen Node/SQLite-server) schrijf je een nieuwe implementatie van `StorageAdapter` (`load`, `save`, `clear`, optioneel `subscribe` voor live-updates) en verwijs je daar in `src/storage/index.ts` naar. De rest van de code hoeft niet te veranderen.
+De app bewaart de gegevens in een gedeelde online database (Supabase, gratis laag). Wat de een afvinkt, ziet de ander binnen enkele seconden. Iedereen logt in met een eigen e-mailadres en wachtwoord; alleen de e-mailadressen in de tabel `toegang` kunnen de gegevens lezen of wijzigen.
+
+- **Offline**: elke telefoon houdt een lokale kopie bij. Zonder verbinding werk je gewoon door; de wijzigingen worden opgeslagen zodra er weer verbinding is. De status staat rechtsboven ("Gedeeld · bijgewerkt", "Offline", …).
+- **Tegelijk wijzigen**: elke opslag heeft een versienummer. Heeft de ander intussen iets opgeslagen, dan voegt de app beide wijzigingen samen (`src/storage/merge.ts`). Alleen als jullie precies hetzelfde onderdeel tegelijk wijzigen, wint de laatste.
+- **Bestaande lokale gegevens** worden de eerste keer automatisch naar de database overgezet.
+- **Reservekopie**: *Instellingen → Alles exporteren*.
+
+### Supabase eenmalig inrichten
+1. **SQL**: open in Supabase *SQL Editor → New query*, plak de inhoud van `supabase/schema.sql`, vervang de twee voorbeeld-e-mailadressen in stap 2 en klik op *Run*.
+2. **Aanmelden uitzetten**: *Authentication → Sign In / Providers → Email*: laat *Email* aan, zet **Allow new users to sign up** uit en zet **Confirm email** uit. Klik op *Save*.
+3. **Gebruikers aanmaken**: *Authentication → Users → Add user → Create new user*, met e-mailadres en wachtwoord en **Auto Confirm User** aan. Doe dit voor allebei. Het wachtwoord kun je later in de app wijzigen (*Instellingen → Account*).
+4. **Toegang erbij of eraf**: voeg een e-mailadres toe aan of verwijder het uit de tabel `toegang` (*Table Editor*), en maak of verwijder de bijbehorende gebruiker.
+
+De verbinding staat in `src/storage/config.ts`. De "publishable key" mag openbaar zijn; de beveiliging zit in het inloggen en de toegangsregels (Row Level Security). Plaats nooit de *secret/service_role key* in de code. Maak `SUPABASE_URL` leeg om de app alleen lokaal te gebruiken (dan werkt delen via export/import).
+
+Gratis Supabase-projecten worden gepauzeerd na een week zonder enig gebruik; in het dashboard zet je ze met één klik weer aan. De gegevens blijven bewaard.
+
+### Andere opslag
+Alle opslag loopt via één adapter: `src/storage/adapter.ts` (interface) en `src/storage/index.ts` (keuze). De synchronisatie (`syncAdapter.ts`) werkt met elke server die het kleine `RemoteStore`-contract implementeert (ophalen, aanmaken, bijwerken met versiecontrole, live-updates); `supabaseRemote.ts` is de Supabase-versie.
 
 ## Subtaken toevoegen (later)
 
@@ -92,8 +110,9 @@ src/
     quickRule.ts   snel-regel (per persoon/per taak) en blokkade achteraf
     operations.ts  alle wijzigingen als pure functies → { ok, data } | { ok: false, error }
     core.test.ts   tests
-  storage/     opslagadapter (localStorage)
+  storage/     opslag: lokale adapter, sync-adapter met samenvoegen, Supabase-koppeling (getest met een nagebootste server)
   ui/          React-pagina's en componenten
+supabase/      schema.sql: tabel en toegangsregels voor Supabase
 public/        iconen (PWA); `node scripts/make-icons.mjs` maakt de PNG's opnieuw uit icon.svg
 ```
 

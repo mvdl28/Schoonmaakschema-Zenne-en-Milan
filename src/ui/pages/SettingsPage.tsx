@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, RotateCcw, Upload } from 'lucide-react';
+import { Download, KeyRound, LogOut, RotateCcw, Upload } from 'lucide-react';
 import { createDefaultData, normalizeData } from '../../core/defaults';
 import { formatHours, updateSettings, updateTask } from '../../core/operations';
 import { isWeekly, partitionWeekly } from '../../core/schedule';
@@ -21,6 +21,7 @@ export function SettingsPage() {
   return (
     <div className="space-y-5">
       <PageTitle title="Instellingen" />
+      <AccountSection />
 
       <section className="card p-4" aria-labelledby="h-namen">
         <h2 id="h-namen" className="mb-3 font-extrabold">
@@ -213,7 +214,7 @@ function PeriodicSettings({ task }: { task: Task }) {
 }
 
 function DataSection() {
-  const { data, run, replaceData, notify } = useStore();
+  const { data, run, replaceData, notify, shared } = useStore();
   const [confirmReset, setConfirmReset] = useState(false);
   const [pendingImport, setPendingImport] = useState<ReturnType<typeof normalizeData> | null>(null);
 
@@ -223,7 +224,9 @@ function DataSection() {
         Gegevens
       </h2>
       <p className="mb-3 text-sm text-ink-soft">
-        Alles wordt in deze browser op dit apparaat bewaard. Wil je de gegevens op een ander apparaat gebruiken? Exporteer ze hier en importeer ze daar.
+        {shared
+          ? 'De gegevens worden online gedeeld: wat jullie afvinken, is meteen op beide telefoons zichtbaar. Een export is handig als reservekopie.'
+          : 'Alles wordt in deze browser op dit apparaat bewaard. Wil je de gegevens op een ander apparaat gebruiken? Exporteer ze hier en importeer ze daar.'}
       </p>
       <div className="flex flex-wrap gap-2">
         <button
@@ -255,7 +258,7 @@ function DataSection() {
 
       {pendingImport && (
         <div role="alertdialog" aria-label="Import bevestigen" className="mt-3 rounded-2xl bg-citroen-50 p-3 ring-1 ring-citroen-300">
-          <p className="font-bold">Alle huidige gegevens vervangen door het bestand?</p>
+          <p className="font-bold">Alle huidige gegevens vervangen door het bestand{shared ? ' (voor jullie allebei)' : ''}?</p>
           <p className="text-sm text-ink-soft">
             Het bestand bevat {pendingImport.tasks.length} hoofdtaken en {Object.keys(pendingImport.weeks).length} weken met gegevens.
           </p>
@@ -286,13 +289,16 @@ function DataSection() {
         ) : (
           <div role="alertdialog" aria-label="Reset bevestigen" className="rounded-2xl bg-red-50 p-3 ring-1 ring-red-200">
             <p className="font-bold text-red-800">Weet je het zeker?</p>
-            <p className="text-sm text-ink-soft">Alle namen, taken, subtaken en afgevinkte weken worden gewist. Exporteer eerst als je iets wilt bewaren.</p>
+            <p className="text-sm text-ink-soft">
+              Alle namen, taken, subtaken en afgevinkte weken worden gewist{shared ? ', ook op de telefoon van de ander' : ''}. Exporteer eerst als je iets wilt bewaren.
+            </p>
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
                 className="btn-danger"
                 onClick={async () => {
-                  await storage.clear();
+                  // Bij gedeelde opslag overschrijft de standaardversie gewoon de serverversie.
+                  if (!shared) await storage.clear();
                   run({ ok: true, data: createDefaultData() }, 'Alles is gereset');
                   setConfirmReset(false);
                 }}
@@ -306,6 +312,69 @@ function DataSection() {
           </div>
         )}
       </div>
+    </section>
+  );
+}
+
+function AccountSection() {
+  const { shared, email, signOut, notify } = useStore();
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!shared || !storage.auth) return null;
+  return (
+    <section className="card p-4" aria-labelledby="h-account">
+      <h2 id="h-account" className="mb-1 font-extrabold">
+        Account
+      </h2>
+      <p className="mb-3 text-sm text-ink-soft">Ingelogd als {email ?? 'onbekend'}.</p>
+      <form
+        className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (pw !== pw2) {
+            setError('De wachtwoorden zijn niet gelijk.');
+            return;
+          }
+          setBusy(true);
+          setError(null);
+          try {
+            await storage.auth!.changePassword(pw);
+            setPw('');
+            setPw2('');
+            notify('Wachtwoord gewijzigd');
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <div>
+          <label className="label" htmlFor="pw-new">
+            Nieuw wachtwoord
+          </label>
+          <input id="pw-new" type="password" autoComplete="new-password" minLength={6} required className="field" value={pw} onChange={(e) => setPw(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="pw-new2">
+            Herhaal wachtwoord
+          </label>
+          <input id="pw-new2" type="password" autoComplete="new-password" minLength={6} required className="field" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+        </div>
+        <button type="submit" className="btn-soft" disabled={busy}>
+          <KeyRound size={16} aria-hidden="true" /> Wijzigen
+        </button>
+        {error && (
+          <p role="alert" className="text-sm font-bold text-red-800 sm:col-span-3">
+            {error}
+          </p>
+        )}
+      </form>
+      <button type="button" className="btn-ghost mt-3" onClick={() => void signOut()}>
+        <LogOut size={16} aria-hidden="true" /> Uitloggen
+      </button>
     </section>
   );
 }

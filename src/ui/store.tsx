@@ -4,7 +4,9 @@ import { weekTotals } from '../core/operations';
 import type { AppData, Result } from '../core/types';
 import type { WeekKey } from '../core/weeks';
 import { storage } from '../storage';
+import { NoAccessError, type SyncStatus } from '../storage/adapter';
 import type { ToastMsg } from './components/widgets';
+import { AccessProblem, LoginScreen } from './pages/LoginScreen';
 
 interface Store {
   data: AppData;
@@ -19,6 +21,12 @@ interface Store {
   closeToast: (id: number) => void;
   celebrating: string | null;
   stopCelebrating: () => void;
+  /** True als de gegevens gedeeld worden (online opslag). */
+  shared: boolean;
+  /** Ingelogd e-mailadres (alleen bij gedeelde opslag). */
+  email: string | null;
+  signOut: () => Promise<void>;
+  syncStatus: SyncStatus;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -31,6 +39,10 @@ export function useStore(): Store {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData | null>(null);
+  const [phase, setPhase] = useState<'checking' | 'login' | 'loading' | 'ready' | 'noaccess' | 'error'>('checking');
+  const [problem, setProblem] = useState('');
+  const [email, setEmail] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({ state: 'synced' });
   const [today, setToday] = useState(() => new Date());
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
   const [celebrating, setCelebrating] = useState<string | null>(null);
@@ -38,17 +50,58 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef<AppData | null>(null);
   dataRef.current = data;
 
+  // Eerst controleren of inloggen nodig is.
+  useEffect(() => {
+    if (!storage.auth) {
+      setPhase('loading');
+      return;
+    }
+    storage.auth.currentEmail().then((e) => {
+      setEmail(e);
+      setPhase(e ? 'loading' : 'login');
+    });
+  }, []);
+
   // Laden en luisteren naar wijzigingen van buitenaf.
   useEffect(() => {
+    if (phase !== 'loading') return;
     let alive = true;
-    storage.load().then((d) => {
-      if (alive) setData(d ?? createDefaultData());
-    });
-    const unsub = storage.subscribe?.((d) => setData(d));
+    storage
+      .load()
+      .then((d) => {
+        if (!alive) return;
+        setData(d ?? createDefaultData());
+        setPhase('ready');
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setProblem(e instanceof Error ? e.message : String(e));
+        setPhase(e instanceof NoAccessError ? 'noaccess' : 'error');
+      });
+    const unsubStatus = storage.onStatus?.(setSyncStatus);
     return () => {
       alive = false;
-      unsub?.();
+      unsubStatus?.();
     };
+  }, [phase]);
+
+  const ready = phase === 'ready';
+  useEffect(() => {
+    if (!ready) return;
+    const unsub = storage.subscribe?.((d) => setData(d));
+    const unsubStatus = storage.onStatus?.(setSyncStatus);
+    return () => {
+      unsub?.();
+      unsubStatus?.();
+    };
+  }, [ready]);
+
+  const signOut = useCallback(async () => {
+    await storage.auth?.signOut();
+    await storage.clear();
+    setData(null);
+    setEmail(null);
+    setPhase('login');
   }, []);
 
   // "Vandaag" bijhouden, zodat de app na middernacht van zondag naar de nieuwe week springt.
@@ -99,7 +152,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const stopCelebrating = useCallback(() => setCelebrating(null), []);
   const closeToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
-  if (!data) {
+  if (phase === 'login') {
+    return (
+      <LoginScreen
+        onSignedIn={(e) => {
+          setEmail(e);
+          setPhase('loading');
+        }}
+      />
+    );
+  }
+  if (phase === 'noaccess' || phase === 'error') {
+    return <AccessProblem message={problem} email={email} onRetry={() => setPhase('loading')} onSignOut={signOut} />;
+  }
+  if (!data || phase !== 'ready') {
     return (
       <div className="flex min-h-dvh items-center justify-center text-ink-soft" role="status">
         Laden…
@@ -120,6 +186,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         closeToast,
         celebrating,
         stopCelebrating,
+        shared: storage.shared,
+        email,
+        signOut,
+        syncStatus,
       }}
     >
       {children}
