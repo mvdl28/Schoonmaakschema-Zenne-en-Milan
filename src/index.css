@@ -1,0 +1,233 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Nunito Variable', 'Nunito', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+
+  --color-ink: #1d3340;
+  --color-ink-soft: #4a6170;
+
+  --color-mint-50: #effaf5;
+  --color-mint-100: #d6f3e6;
+  --color-mint-200: #b0e8d2;
+  --color-mint-300: #7fd8be;
+  --color-mint-400: #4fc3a1;
+  --color-mint-500: #2ea887;
+  --color-mint-600: #1f8a6d;
+  --color-mint-700: #1b6e58;
+  --color-mint-800: #185847;
+
+  --color-sop-50: #f0f8fe;
+  --color-sop-100: #dcf0fc;
+  --color-sop-200: #bfe5f9;
+  --color-sop-300: #92d3f4;
+  --color-sop-400: #5ebbec;
+  --color-sop-600: #2682bd;
+  --color-sop-700: #206899;
+
+  --color-citroen-50: #fffbe6;
+  --color-citroen-100: #fff6c2;
+  --color-citroen-200: #fff09a;
+  --color-citroen-300: #ffe45c;
+  --color-citroen-400: #ffd52e;
+  --color-citroen-800: #6b5200;
+
+  --radius-card: 1.5rem;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-mint-50 font-sans text-ink antialiased;
+    background-image:
+      radial-gradient(circle at 10% 0%, var(--color-sop-100) 0, transparent 45%),
+      radial-gradient(circle at 100% 30%, var(--color-mint-100) 0, transparent 40%);
+    background-attachment: fixed;
+    min-height: 100dvh;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-sop-600);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+  }
+}
+
+@utility card {
+  @apply rounded-[var(--radius-card)] bg-white/90 shadow-[0_6px_24px_-12px_rgb(29_51_64/0.25)] ring-1 ring-mint-100 backdrop-blur-sm;
+}
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-mint-300 text-ink hover:bg-mint-400;
+}
+@utility btn-soft {
+  @apply btn bg-sop-100 text-ink hover:bg-sop-200;
+}
+@utility btn-ghost {
+  @apply btn bg-transparent text-ink-soft hover:bg-mint-100 hover:text-ink;
+}
+@utility btn-danger {
+  @apply btn bg-red-100 text-red-800 hover:bg-red-200;
+}
+@utility icon-btn {
+  @apply inline-flex size-11 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-mint-100 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40;
+}
+@utility field {
+  @apply min-h-11 w-full rounded-xl border-2 border-mint-100 bg-white px-3 py-2 text-ink placeholder:text-ink-soft/70 focus:border-sop-400 focus:outline-none;
+}
+@utility label {
+  @apply mb-1 block text-sm font-bold text-ink-soft;
+}
+@utility chip {
+  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold;
+}
+.sr-only-focusable:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* ---------- Zeepbellen op de achtergrond ---------- */
+.bubble {
+  position: absolute;
+  bottom: -120px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 30% 30%, rgb(255 255 255 / 0.9), rgb(146 211 244 / 0.35) 45%, rgb(127 216 190 / 0.18) 70%);
+  border: 1px solid rgb(255 255 255 / 0.7);
+  opacity: 0.45;
+  animation: bubble-rise var(--dur, 30s) linear var(--delay, 0s) infinite;
+}
+@keyframes bubble-rise {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(var(--sway, 20px), -55vh, 0);
+  }
+  100% {
+    transform: translate3d(0, -115vh, 0);
+  }
+}
+
+/* ---------- Emmer met sop ---------- */
+.suds-wave {
+  animation: suds 3s ease-in-out infinite alternate;
+}
+@keyframes suds {
+  from {
+    transform: translateX(-3px);
+  }
+  to {
+    transform: translateX(3px);
+  }
+}
+.bucket-fill {
+  transition: y 500ms ease, height 500ms ease;
+}
+
+/* ---------- Viering ---------- */
+.pop-bubble {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  border: 2px solid rgb(255 255 255 / 0.95);
+  background: radial-gradient(circle at 30% 30%, #fff, rgb(146 211 244 / 0.6) 50%, rgb(127 216 190 / 0.4));
+  animation: pop 1.6s ease-out var(--delay, 0s) forwards;
+  opacity: 0;
+}
+@keyframes pop {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1.6);
+    opacity: 0;
+  }
+}
+.sparkle {
+  animation: twinkle 1.2s ease-in-out var(--delay, 0s) 2;
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    transform: scale(0.6) rotate(0deg);
+    opacity: 0.3;
+  }
+  50% {
+    transform: scale(1.15) rotate(20deg);
+    opacity: 1;
+  }
+}
+.celebrate-card {
+  animation: celebrate-in 400ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes celebrate-in {
+  from {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.toast-in {
+  animation: toast-in 250ms ease-out both;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .bubble {
+    animation: none;
+    bottom: auto;
+    top: var(--static-top, 50%);
+  }
+  .pop-bubble {
+    display: none;
+  }
+  .sparkle,
+  .suds-wave,
+  .celebrate-card {
+    animation: none;
+  }
+}
